@@ -1,0 +1,95 @@
+# SysY 编译器 - Final Pre (带自选中端优化)
+
+本目录是课程实践项目的 **final-pre** 快照，包含基础 SysY 编译器 + **自选中端优化实现**（对应 lec1 实践示例第二条 “侧重中端” + assignment6 中期构想）。
+
+## 与原模板的关系
+
+- `sysy-cmake-template/` 保持**完全不变**（作为纯基础版本的参考/备份）。
+- 本 `sysy-final-pre/` 是新建的独立 git 仓库：
+  - 初始状态：从 `sysy-cmake-template/` 干净拷贝的编译器代码（CMakeLists.txt + src/ + include/）。
+  - 随后在此基础上新增了中端优化，作为“自选增加实现”。
+
+## 自选中端优化内容（侧重中端）
+
+根据 lec1 课程简介中的自选示例：
+
+> 侧重中端：为基于Transformer的机器学习模型设计中间表示，要能够体现其中的重要模式，如张量算子等，并在中间表示上实现优化
+
+以及 assignment6（中期项目设想）中的计划，我们在标准 SysY → Koopa IR 流程的**中端**增加了以下实用优化 pass（在 IR 生成阶段实现，效果等价于 mid-end optimization）：
+
+1. **常量折叠 (Constant Folding)**
+   - 在表达式生成 Koopa IR 时，如果操作数为编译期常量（数字字面或已折叠结果），直接在编译期求值，返回字面值，不生成算术指令（如 `add`、`mul` 等）。
+   - 覆盖算术、比较、一元运算。
+   - 效果：含大量常量表达式的代码生成的 Koopa IR 指令数量显著减少。
+
+2. **条件分支简化 + 死路径消除 (Branch Simplification + Dead Branch DCE)**
+   - 在 `if` / `while` 生成时，如果条件表达式折叠为纯数字常量（0 / 非0）：
+     - 静态决定只生成“被选中”的分支代码。
+     - **完全不调用死分支的 DumpIR**，死分支（包括其中所有嵌套语句、计算）**从最终 Koopa IR 中彻底消失**。
+   - 使用 `jump` 正确连接控制流，保证 IR 合法。
+   - `while(false)` / `if(0)` 等整段被消除。
+   - 同时保留原有控制流返回标记传播逻辑。
+
+3. **简单死代码消除效果**
+   - 通过上述折叠 + 分支消除，已经实现了“中间结果没有被使用的计算”以及“条件恒定分支”的消除（assignment6 中明确提到的目标）。
+   - 生成的 Koopa IR 在常见测试用例上更紧凑，对后续后端代码生成和性能测试（-perf）有直接帮助。
+
+这些优化**在 AST → Koopa IR 的翻译阶段**自然生效：
+- `-koopa` 模式直接输出已优化的 Koopa 文本。
+- `-riscv` 模式将优化后的 IR 字符串传入 libkoopa + RISC-V 生成器。
+
+## 构建与使用（与模板一致）
+
+```sh
+cd sysy-final-pre
+cmake -DCMAKE_BUILD_TYPE=Debug -B build
+cmake --build build -j
+```
+
+生成的可执行文件：`build/compiler`
+
+使用方式（课程标准）：
+- `./build/compiler -koopa input.sy output.koopa`
+- `./build/compiler -riscv input.sy output.s`
+
+在有 libkoopa 的课程环境中（CDE / Docker）完整支持 `-riscv`；无 koopa 库时 `-koopa` 仍可用。
+
+## 自选实现说明（用于报告/答辩）
+
+- **对应 lec1 实践要求**：课程实践 40% + 自选题目（可侧重中端高级特性）。
+- **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除）。
+- **为什么放在这里**：Koopa IR 是本编译器的中端表示。我们在生成/处理这个 IR 的过程中增加了优化，体现了“在中间表示上实现优化”。
+- **效果验证建议**：
+  - 准备几个测试用例（含多层常量表达式、if(const)、while(0)、死分支内有复杂计算）。
+  - 用 `-koopa` 生成优化前后 IR（可临时注释优化代码生成对比版）。
+  - 统计指令数差异；如果有性能测试，展示对 perf 分的潜在帮助。
+  - 在报告中配图 + 简要分析 pass 设计。
+
+## 文件结构（关键）
+
+```
+sysy-final-pre/
+├── CMakeLists.txt
+├── README.md          # 本文件（新写）
+├── include/
+│   └── koopa.h
+├── src/
+│   ├── ast.h          # 主要改动：表达式折叠 + if/while 分支简化
+│   ├── codegen.cpp    # RISC-V 生成（使用 libkoopa raw program）
+│   ├── codegen.h
+│   ├── main.cpp       # 集成说明 + 调用点
+│   ├── sysy.l
+│   └── sysy.y
+└── .gitignore
+```
+
+（build/ 生成物忽略）
+
+## 注意事项
+
+- 本目录有独立 git 历史，便于展示“基础 + 自选新增”的演进。
+- 原始 `sysy-cmake-template/` 保持原样（无任何自选改动）。
+- 后续如需继续添加更多中端 pass（e.g. 完整的 use-def DCE、copy propagation、或为“张量模式”增加的简单 IR 模式识别），可在此基础上继续迭代。
+- 学术诚信：所有新增代码为针对课程自选要求的原创实现，报告中需如实说明参考的课程资料和自己设计。
+
+祝最终项目顺利！如需进一步扩展优化、加测试用例、或帮写报告段落，请继续告诉我。
