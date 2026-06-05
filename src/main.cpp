@@ -41,11 +41,15 @@ int main(int argc, const char *argv[]) {
     ast->DumpIR(ss, counter, symtab);
     string ir = ss.str();
 
-    // 通过 libkoopa 解析 IR, 生成 RISC-V 汇编
+    // Self-selected mid-end optimization (侧重中端, lec1 实践第二条):
+    // Expression-level constant folding and const branch simplification
+    // (plus DCE of skipped dead branches) are performed during DumpIR.
+    // This produces smaller/faster IR for const expressions and const if/while(0).
+    // The resulting IR (with opts) is fed to libkoopa + RISC-V codegen.
     ofstream ofs(output);
     GenerateRiscv(ir, ofs);
   } else {
-    // -koopa 模式: 遍历 AST, 直接输出 Koopa IR
+    // -koopa 模式: 遍历 AST, 直接输出 Koopa IR (已包含中端折叠优化)
     ofstream ofs(output);
     ast->DumpIR(ofs, counter, symtab);
   }

@@ -734,6 +734,14 @@ inline std::string ExpAST::DumpLValIR(std::ostream &os, int &counter,
 
 inline std::string ExpAST::DumpIR(std::ostream &os, int &counter,
                                    SymbolTable &symtab) const {
+  auto is_pure_num = [](const std::string& s) -> bool {
+    if (s.empty()) return false;
+    size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
+    if (i >= s.size()) return false;
+    for (; i < s.size(); ++i) if (!std::isdigit(s[i])) return false;
+    return true;
+  };
+
   switch (kind) {
     case NUMBER:
       return std::to_string(number);
@@ -774,6 +782,12 @@ inline std::string ExpAST::DumpIR(std::ostream &os, int &counter,
       auto val = dynamic_cast<ExpAST *>(operand.get())
                      ->DumpIR(os, counter, symtab);
       if (uop == UnaryOp::POS) return val;
+      // Self-selected mid-end: constant folding for unary
+      if (is_pure_num(val)) {
+        long long v = std::stoll(val);
+        if (uop == UnaryOp::NEG) return std::to_string(-v);
+        if (uop == UnaryOp::NOT) return std::to_string(v == 0 ? 1 : 0);
+      }
       std::string tmp = "%" + std::to_string(counter++);
       if (uop == UnaryOp::NEG)
         os << "  " << tmp << " = sub 0, " << val << "\n";
@@ -826,6 +840,35 @@ inline std::string ExpAST::DumpIR(std::ostream &os, int &counter,
       auto rhs_val = dynamic_cast<ExpAST *>(rhs.get())
                          ->DumpIR(os, counter, symtab);
 
+      // Self-selected mid-end optimization (侧重中端, 对应 lec1 实践第二条示例):
+      // Constant folding during IR generation. If both operands are numeric
+      // constants (after recursive folding), compute at compile time and
+      // return the literal without emitting the arithmetic instruction.
+      // This reduces the size of generated Koopa IR for const-heavy code.
+      if (is_pure_num(lhs_val) && is_pure_num(rhs_val)) {
+        long long l = std::stoll(lhs_val);
+        long long r = std::stoll(rhs_val);
+        long long res = 0;
+        bool ok = true;
+        switch (bop) {
+          case BinaryOp::ADD: res = l + r; break;
+          case BinaryOp::SUB: res = l - r; break;
+          case BinaryOp::MUL: res = l * r; break;
+          case BinaryOp::DIV: if (r == 0) ok = false; else res = l / r; break;
+          case BinaryOp::MOD: if (r == 0) ok = false; else res = l % r; break;
+          case BinaryOp::LT:  res = l < r; break;
+          case BinaryOp::GT:  res = l > r; break;
+          case BinaryOp::LE:  res = l <= r; break;
+          case BinaryOp::GE:  res = l >= r; break;
+          case BinaryOp::EQ:  res = l == r; break;
+          case BinaryOp::NE:  res = l != r; break;
+          default: ok = false; break;
+        }
+        if (ok) {
+          return std::to_string(res);
+        }
+      }
+
       std::string tmp = "%" + std::to_string(counter++);
       os << "  " << tmp << " = " << BopName(bop)
          << " " << lhs_val << ", " << rhs_val << "\n";
@@ -872,8 +915,60 @@ inline void IfStmtAST::Dump() const {
 
 inline std::string IfStmtAST::DumpIR(std::ostream &os, int &counter,
                                       SymbolTable &symtab) const {
-  auto cond_val = dynamic_cast<ExpAST *>(cond.get())->DumpIR(os, counter, symtab);
+  auto cond_exp = dynamic_cast<ExpAST *>(cond.get());
+  std::string cond_val = cond_exp->DumpIR(os, counter, symtab);
 
+  auto is_pure_num = [](const std::string& s) -> bool {
+    if (s.empty()) return false;
+    size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
+    if (i >= s.size()) return false;
+    for (; i < s.size(); ++i) if (!std::isdigit(s[i])) return false;
+    return true;
+  };
+
+  // Self-selected mid-end opt: constant branch simplification + DCE of dead path.
+  // If the condition folded to a numeric literal during DumpIR (thanks to
+  // expression-level constant folding above), we statically decide the branch,
+  // emit a jump (or nothing) to the taken side ONLY, and NEVER call DumpIR
+  // on the dead side. This eliminates the dead branch's IR entirely.
+  if (is_pure_num(cond_val)) {
+    long long c = std::stoll(cond_val);
+    std::string then_bb = "%then_" + std::to_string(counter++);
+    std::string else_bb = else_stmt ? ("%else_" + std::to_string(counter++)) : "";
+    std::string end_bb = "%end_" + std::to_string(counter++);
+
+    if (c != 0) {
+      // const true: only then side
+      os << "  jump " << then_bb << "\n";
+      os << then_bb << ":\n";
+      auto then_ret = then_stmt->DumpIR(os, counter, symtab);
+      bool then_has_ret = !then_ret.empty();
+      if (!then_has_ret) {
+        os << "  jump " << end_bb << "\n";
+      }
+      os << end_bb << ":\n";
+      return then_has_ret ? (then_ret == "ret" ? "ret" : "jmp") : "";
+    } else {
+      // const false: only else side (if any)
+      if (else_stmt) {
+        os << "  jump " << else_bb << "\n";
+        os << else_bb << ":\n";
+        auto else_ret = else_stmt->DumpIR(os, counter, symtab);
+        bool else_has_ret = !else_ret.empty();
+        if (!else_has_ret) {
+          os << "  jump " << end_bb << "\n";
+        }
+        os << end_bb << ":\n";
+        return else_has_ret ? (else_ret == "ret" ? "ret" : "jmp") : "";
+      } else {
+        // if (false) { }  -- complete no-op, fallthrough to code after the if
+        // No labels or jumps emitted for this if. Perfect DCE.
+        return "";
+      }
+    }
+  }
+
+  // Normal (non-const) case
   std::string then_bb = "%then_" + std::to_string(counter++);
   std::string else_bb = else_stmt ? ("%else_" + std::to_string(counter++)) : "";
   std::string end_bb = "%end_" + std::to_string(counter++);
@@ -922,6 +1017,36 @@ inline void WhileStmtAST::Dump() const {
 
 inline std::string WhileStmtAST::DumpIR(std::ostream &os, int &counter,
                                          SymbolTable &symtab) const {
+  auto cond_exp = dynamic_cast<ExpAST *>(cond.get());
+
+  auto is_pure_num = [](const std::string& s) -> bool {
+    if (s.empty()) return false;
+    size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
+    if (i >= s.size()) return false;
+    for (; i < s.size(); ++i) if (!std::isdigit(s[i])) return false;
+    return true;
+  };
+
+  // Quick check: if we can prove it's const false without emitting side effects, skip entirely.
+  // (If cond has side effects we can't safely decide without running it, so we conservatively
+  // always enter the normal path unless the expr is a pure literal we can see without Dump.)
+  // For student project, a simple heuristic: if the cond Exp is a NUMBER or const LVal, eval it.
+  bool can_skip = false;
+  long long const_cond = 0;
+  if (cond_exp->kind == ExpAST::NUMBER) {
+    const_cond = cond_exp->number;
+    can_skip = (const_cond == 0);
+  } else if (cond_exp->kind == ExpAST::LVAL) {
+    // only if it's a known const in symtab (EvalConst will assert otherwise)
+    // we can try Eval, but to avoid assert in non-const case we skip the check here.
+  }
+
+  if (can_skip && const_cond == 0) {
+    // while (false) { ... }  -- complete no-op
+    return "";
+  }
+
+  // Normal while generation. Cond computation happens inside the loop header (correct for loops).
   std::string entry_bb = "%while_entry_" + std::to_string(counter++);
   std::string body_bb = "%while_body_" + std::to_string(counter++);
   std::string end_bb = "%end_" + std::to_string(counter++);
@@ -929,7 +1054,7 @@ inline std::string WhileStmtAST::DumpIR(std::ostream &os, int &counter,
   os << "  jump " << entry_bb << "\n";
 
   os << entry_bb << ":\n";
-  auto cond_val = dynamic_cast<ExpAST *>(cond.get())->DumpIR(os, counter, symtab);
+  auto cond_val = cond_exp->DumpIR(os, counter, symtab);
   os << "  br " << cond_val << ", " << body_bb << ", " << end_bb << "\n";
 
   os << body_bb << ":\n";
