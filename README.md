@@ -30,11 +30,13 @@
    - `while(false)` / `if(0)` 等整段被消除。
    - 同时保留原有控制流返回标记传播逻辑。
 
-3. **简单死代码消除效果**
-   - 通过上述折叠 + 分支消除，已经实现了“中间结果没有被使用的计算”以及“条件恒定分支”的消除（assignment6 中明确提到的目标）。
-   - 生成的 Koopa IR 在常见测试用例上更紧凑，对后续后端代码生成和性能测试（-perf）有直接帮助。
+3. **简单死代码消除 (Simple DCE)**
+   - AST 生成期会跳过没有副作用、结果也被丢弃的表达式语句，例如 `x + 1;`、`1 && 0;`。
+   - Koopa IR 文本生成后，会迭代删除未被使用的无副作用 SSA 指令，例如未使用的 `add`、`load`、`getelemptr`、`alloc` 等。
+   - DCE 保守保留 `call`、`store`、`br`、`jump`、`ret`，避免误删函数调用、内存写入和控制流副作用。
+   - 与常量分支简化结合后，常量死分支和普通未使用纯计算都能从最终 Koopa IR 中消失。
 
-这些优化**在 AST → Koopa IR 的翻译阶段**自然生效：
+这些优化在 **AST → Koopa IR 翻译阶段**和**生成后 Koopa 文本清理阶段**自然生效：
 - `-koopa` 模式直接输出已优化的 Koopa 文本。
 - `-riscv` 模式将优化后的 IR 字符串传入 libkoopa + RISC-V 生成器。
 
@@ -46,11 +48,18 @@ cmake -DCMAKE_BUILD_TYPE=Debug -B build
 cmake --build build -j
 ```
 
+本机如果 `/usr/bin/bison` 版本过旧，可显式指定 Homebrew Bison：
+
+```sh
+cmake -DCMAKE_BUILD_TYPE=Debug -DBISON_EXECUTABLE=/opt/homebrew/opt/bison/bin/bison -B build
+cmake --build build -j
+```
+
 生成的可执行文件：`build/compiler`
 
 使用方式（课程标准）：
-- `./build/compiler -koopa input.sy output.koopa`
-- `./build/compiler -riscv input.sy output.s`
+- `./build/compiler -koopa input.sy -o output.koopa`
+- `./build/compiler -riscv input.sy -o output.s`
 
 在有 libkoopa 的课程环境中（CDE / Docker）完整支持 `-riscv`；无 koopa 库时 `-koopa` 仍可用。
 
@@ -60,7 +69,7 @@ cmake --build build -j
 - **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除）。
 - **为什么放在这里**：Koopa IR 是本编译器的中端表示。我们在生成/处理这个 IR 的过程中增加了优化，体现了“在中间表示上实现优化”。
 - **效果验证建议**：
-  - 准备几个测试用例（含多层常量表达式、if(const)、while(0)、死分支内有复杂计算）。
+  - 准备几个测试用例（含多层常量表达式、if(const)、while(0)、死分支内有复杂计算、无副作用表达式语句）。
   - 用 `-koopa` 生成优化前后 IR（可临时注释优化代码生成对比版）。
   - 统计指令数差异；如果有性能测试，展示对 perf 分的潜在帮助。
   - 在报告中配图 + 简要分析 pass 设计。

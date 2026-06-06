@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cassert>
+#include <cctype>
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -123,6 +124,8 @@ class ExpAST : public BaseAST {
 
   // Compile-time constant evaluation
   int EvalConst(SymbolTable &symtab) const;
+  bool TryEvalConst(SymbolTable &symtab, int &result) const;
+  bool HasSideEffect() const;
 
   // Generate LVal IR for array access. Returns result name.
   // If need_value is true, loads the final value; otherwise returns pointer.
@@ -474,6 +477,85 @@ inline int ExpAST::EvalConst(SymbolTable &symtab) const {
   }
 }
 
+inline bool ExpAST::TryEvalConst(SymbolTable &symtab, int &result) const {
+  switch (kind) {
+    case NUMBER:
+      result = number;
+      return true;
+    case LVAL: {
+      if (!indices.empty()) return false;
+      auto *entry = symtab.lookup(ident);
+      if (!entry || entry->kind != SymbolEntry::CONST) return false;
+      result = entry->const_val;
+      return true;
+    }
+    case UNARY: {
+      int v = 0;
+      if (!dynamic_cast<ExpAST *>(operand.get())->TryEvalConst(symtab, v)) {
+        return false;
+      }
+      switch (uop) {
+        case UnaryOp::POS: result = +v; return true;
+        case UnaryOp::NEG: result = -v; return true;
+        case UnaryOp::NOT: result = !v; return true;
+      }
+      return false;
+    }
+    case BINARY: {
+      int l = 0, r = 0;
+      if (!dynamic_cast<ExpAST *>(lhs.get())->TryEvalConst(symtab, l) ||
+          !dynamic_cast<ExpAST *>(rhs.get())->TryEvalConst(symtab, r)) {
+        return false;
+      }
+      switch (bop) {
+        case BinaryOp::ADD: result = l + r; return true;
+        case BinaryOp::SUB: result = l - r; return true;
+        case BinaryOp::MUL: result = l * r; return true;
+        case BinaryOp::DIV:
+          if (r == 0) return false;
+          result = l / r;
+          return true;
+        case BinaryOp::MOD:
+          if (r == 0) return false;
+          result = l % r;
+          return true;
+        case BinaryOp::LT:  result = l < r; return true;
+        case BinaryOp::GT:  result = l > r; return true;
+        case BinaryOp::LE:  result = l <= r; return true;
+        case BinaryOp::GE:  result = l >= r; return true;
+        case BinaryOp::EQ:  result = l == r; return true;
+        case BinaryOp::NE:  result = l != r; return true;
+        case BinaryOp::AND: result = l && r; return true;
+        case BinaryOp::OR:  result = l || r; return true;
+      }
+      return false;
+    }
+    case CALL:
+      return false;
+  }
+  return false;
+}
+
+inline bool ExpAST::HasSideEffect() const {
+  switch (kind) {
+    case NUMBER:
+      return false;
+    case LVAL:
+      for (auto &idx : indices) {
+        if (dynamic_cast<ExpAST *>(idx.get())->HasSideEffect()) return true;
+      }
+      return false;
+    case UNARY:
+      return dynamic_cast<ExpAST *>(operand.get())->HasSideEffect();
+    case BINARY:
+      return dynamic_cast<ExpAST *>(lhs.get())->HasSideEffect() ||
+             dynamic_cast<ExpAST *>(rhs.get())->HasSideEffect();
+    case CALL:
+      return true;
+  }
+  return true;
+}
+
 // ============================================================
 // InitValAST implementation
 // ============================================================
@@ -742,6 +824,11 @@ inline std::string ExpAST::DumpIR(std::ostream &os, int &counter,
     return true;
   };
 
+  int const_result = 0;
+  if (TryEvalConst(symtab, const_result)) {
+    return std::to_string(const_result);
+  }
+
   switch (kind) {
     case NUMBER:
       return std::to_string(number);
@@ -945,8 +1032,8 @@ inline std::string IfStmtAST::DumpIR(std::ostream &os, int &counter,
       bool then_has_ret = !then_ret.empty();
       if (!then_has_ret) {
         os << "  jump " << end_bb << "\n";
+        os << end_bb << ":\n";
       }
-      os << end_bb << ":\n";
       return then_has_ret ? (then_ret == "ret" ? "ret" : "jmp") : "";
     } else {
       // const false: only else side (if any)
@@ -957,8 +1044,8 @@ inline std::string IfStmtAST::DumpIR(std::ostream &os, int &counter,
         bool else_has_ret = !else_ret.empty();
         if (!else_has_ret) {
           os << "  jump " << end_bb << "\n";
+          os << end_bb << ":\n";
         }
-        os << end_bb << ":\n";
         return else_has_ret ? (else_ret == "ret" ? "ret" : "jmp") : "";
       } else {
         // if (false) { }  -- complete no-op, fallthrough to code after the if
@@ -1019,30 +1106,10 @@ inline std::string WhileStmtAST::DumpIR(std::ostream &os, int &counter,
                                          SymbolTable &symtab) const {
   auto cond_exp = dynamic_cast<ExpAST *>(cond.get());
 
-  auto is_pure_num = [](const std::string& s) -> bool {
-    if (s.empty()) return false;
-    size_t i = (s[0] == '-' || s[0] == '+') ? 1 : 0;
-    if (i >= s.size()) return false;
-    for (; i < s.size(); ++i) if (!std::isdigit(s[i])) return false;
-    return true;
-  };
-
-  // Quick check: if we can prove it's const false without emitting side effects, skip entirely.
-  // (If cond has side effects we can't safely decide without running it, so we conservatively
-  // always enter the normal path unless the expr is a pure literal we can see without Dump.)
-  // For student project, a simple heuristic: if the cond Exp is a NUMBER or const LVal, eval it.
-  bool can_skip = false;
-  long long const_cond = 0;
-  if (cond_exp->kind == ExpAST::NUMBER) {
-    const_cond = cond_exp->number;
-    can_skip = (const_cond == 0);
-  } else if (cond_exp->kind == ExpAST::LVAL) {
-    // only if it's a known const in symtab (EvalConst will assert otherwise)
-    // we can try Eval, but to avoid assert in non-const case we skip the check here.
-  }
-
-  if (can_skip && const_cond == 0) {
-    // while (false) { ... }  -- complete no-op
+  // If the loop condition is a compile-time constant false expression, the
+  // body is unreachable and can be eliminated before emitting any CFG.
+  int const_cond = 0;
+  if (cond_exp->TryEvalConst(symtab, const_cond) && const_cond == 0) {
     return "";
   }
 
@@ -1165,7 +1232,12 @@ inline std::string StmtAST::DumpIR(std::ostream &os, int &counter,
   }
   if (kind == EXP) {
     if (exp) {
-      dynamic_cast<ExpAST *>(exp.get())->DumpIR(os, counter, symtab);
+      auto *expr = dynamic_cast<ExpAST *>(exp.get());
+      // Simple DCE: a discarded expression with no calls cannot affect SysY
+      // program state, so do not emit its load/arithmetic/control-flow IR.
+      if (expr->HasSideEffect()) {
+        expr->DumpIR(os, counter, symtab);
+      }
     }
     return "";
   }

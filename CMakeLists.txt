@@ -29,7 +29,7 @@ endif()
 
 # find Flex/Bison
 find_package(FLEX REQUIRED)
-find_package(BISON REQUIRED)
+find_package(BISON 3.0 REQUIRED)
 
 # generate lexer/parser
 file(GLOB_RECURSE L_SOURCES "src/*.l")
