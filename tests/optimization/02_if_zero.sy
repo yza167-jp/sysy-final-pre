@@ -1,0 +1,10 @@
+// if(0): the dead then path should not be emitted after branch simplification.
+int main() {
+  int x = 1;
+  if (0) {
+    x = x + 100;
+  } else {
+    x = x + 2;
+  }
+  return x;
+}

@@ -68,27 +68,33 @@ cmake --build build -j
 - **对应 lec1 实践要求**：课程实践 40% + 自选题目（可侧重中端高级特性）。
 - **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除）。
 - **为什么放在这里**：Koopa IR 是本编译器的中端表示。我们在生成/处理这个 IR 的过程中增加了优化，体现了“在中间表示上实现优化”。
-- **效果验证建议**：
-  - 准备几个测试用例（含多层常量表达式、if(const)、while(0)、死分支内有复杂计算、无副作用表达式语句）。
-  - 用 `-koopa` 生成优化前后 IR（可临时注释优化代码生成对比版）。
-  - 统计指令数差异；如果有性能测试，展示对 perf 分的潜在帮助。
-  - 在报告中配图 + 简要分析 pass 设计。
+- **效果验证**：
+  - 已在 `tests/optimization/` 中补充 6 个展示样例，覆盖常量表达式、`if(0)`、`while(0)`、`while(1-1)`、无副作用死表达式、`if(1&&0)`。
+  - 使用 `tools/measure_koopa_instrs.py` 对比 `sysy-cmake-template` 与本仓库优化后 `-koopa` 输出。
+  - 当前真实统计结果记录在 `docs/optimization-results.md` / `docs/optimization-results.csv`：6 个样例合计 Koopa IR 指令数 `68 -> 31`，减少约 `54%`。
 
 ## 文件结构（关键）
 
 ```
 sysy-final-pre/
 ├── CMakeLists.txt
-├── README.md          # 本文件（新写）
+├── README.md          # 本文件
+├── docs/
+│   ├── optimization-results.md   # 真实统计口径和结果
+│   └── optimization-results.csv
 ├── include/
 │   └── koopa.h
 ├── src/
 │   ├── ast.h          # 主要改动：表达式折叠 + if/while 分支简化
 │   ├── codegen.cpp    # RISC-V 生成（使用 libkoopa raw program）
 │   ├── codegen.h
-│   ├── main.cpp       # 集成说明 + 调用点
+│   ├── main.cpp       # 生成后保守 DCE 调用点
 │   ├── sysy.l
 │   └── sysy.y
+├── tests/
+│   └── optimization/  # 6 个展示样例
+├── tools/
+│   └── measure_koopa_instrs.py
 └── .gitignore
 ```
 

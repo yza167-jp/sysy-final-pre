@@ -1,0 +1,8 @@
+// while(0): the loop body is unreachable and can be removed before CFG emission.
+int main() {
+  int x = 0;
+  while (0) {
+    x = x + 1;
+  }
+  return x;
+}
