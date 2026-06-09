@@ -1013,11 +1013,7 @@ inline std::string IfStmtAST::DumpIR(std::ostream &os, int &counter,
     return true;
   };
 
-  // Self-selected mid-end opt: constant branch simplification + DCE of dead path.
-  // If the condition folded to a numeric literal during DumpIR (thanks to
-  // expression-level constant folding above), we statically decide the branch,
-  // emit a jump (or nothing) to the taken side ONLY, and NEVER call DumpIR
-  // on the dead side. This eliminates the dead branch's IR entirely.
+  // Mid-end opt: constant branch simplification + DCE of dead path.
   if (is_pure_num(cond_val)) {
     long long c = std::stoll(cond_val);
     std::string then_bb = "%then_" + std::to_string(counter++);
