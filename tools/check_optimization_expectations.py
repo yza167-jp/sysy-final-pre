@@ -10,8 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_COMPILER = ROOT / "build" / "compiler"
-DEFAULT_CASE_DIR = ROOT / "tests" / "optimization"
-DEFAULT_OUT_DIR = ROOT / "build" / "optimization-expect"
+DEFAULT_CASE_DIR = ROOT / "tests" / "stage1"
+DEFAULT_OUT_DIR = ROOT / "build" / "stage1-expect"
 
 EXPECT_RE = re.compile(r"^\s*//\s*((?:DCE_)?EXPECT_AFTER(?:_NOT)?):\s*(.*?)\s*$")
 

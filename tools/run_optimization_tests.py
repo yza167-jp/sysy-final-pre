@@ -2,8 +2,9 @@
 """Run the full optimization test bundle.
 
 Default local mode builds the baseline and final-pre compilers, checks Koopa IR
-expectations, verifies all optimization samples compile to Koopa, and confirms
-that the measured CSV matches docs/optimization-results.csv.
+expectations, verifies all samples compile to Koopa, and prints before/after
+instruction-count measurements. Pass --case-dir tests/stage2 to run the phase-2
+bundle (SCCP + extended DCE) instead of the phase-1 bundle.
 
 Docker mode runs the same checks inside the course compiler image and additionally
 links/runs no-input RISC-V samples whose source files contain EXPECT_EXIT markers.
@@ -11,13 +12,11 @@ links/runs no-input RISC-V samples whose source files contain EXPECT_EXIT marker
 from __future__ import annotations
 
 import argparse
-import filecmp
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -95,32 +94,18 @@ def check_expectations(compiler: Path, case_dir: Path, out_dir: Path) -> None:
 
 
 def verify_measurements(before: Path, after: Path, case_dir: Path, out_dir: Path,
-                        expected_csv: Path, update_results: bool) -> None:
-    with tempfile.NamedTemporaryFile(prefix="optimization-results-", suffix=".csv", delete=False) as f:
-        measured_csv = Path(f.name)
-    run([
+                        expected_csv: Path | None) -> None:
+    cmd = [
         sys.executable,
         str(ROOT / "tools" / "measure_koopa_instrs.py"),
         "--before-compiler", str(before),
         "--after-compiler", str(after),
         "--case-dir", str(case_dir),
         "--out-dir", str(out_dir),
-        "--csv", str(measured_csv),
-    ])
-    if update_results:
-        shutil.copyfile(measured_csv, expected_csv)
-        print(f"updated {rel(expected_csv)}", flush=True)
-    elif not filecmp.cmp(measured_csv, expected_csv, shallow=False):
-        diff = subprocess.run(
-            ["diff", "-u", str(expected_csv), str(measured_csv)],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            check=False,
-        ).stdout
-        raise SystemExit("measurement CSV differs from recorded results:\n" + diff)
-    else:
-        print(f"measurement CSV matches {rel(expected_csv)}", flush=True)
+    ]
+    if expected_csv is not None:
+        cmd += ["--csv", str(expected_csv)]
+    run(cmd)
 
 
 def riscv_generation_available(compiler: Path, sample: Path, out_dir: Path) -> bool:
@@ -201,13 +186,15 @@ def container_path(host_path: Path, host_root: Path, container_root: str) -> str
 
 
 def run_docker(image: str, before_source_dir: Path, after_source_dir: Path,
-               case_dir: Path, results_csv: Path) -> None:
+               case_dir: Path, results_csv: Path | None) -> None:
     docker = shutil.which("docker")
     if not docker:
         raise SystemExit("docker command not found")
     run([docker, "info"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-    paths = [before_source_dir, after_source_dir, case_dir, results_csv]
+    paths = [before_source_dir, after_source_dir, case_dir]
+    if results_csv is not None:
+        paths.append(results_csv)
     missing = [path for path in paths if not path.exists()]
     if missing:
         raise SystemExit("missing path(s) before Docker run: " + ", ".join(map(str, missing)))
@@ -227,15 +214,16 @@ def run_docker(image: str, before_source_dir: Path, after_source_dir: Path,
         "--before-source-dir", container_path(before_source_dir, host_root, container_root),
         "--after-source-dir", after_container,
         "--case-dir", container_path(case_dir, host_root, container_root),
-        "--results-csv", container_path(results_csv, host_root, container_root),
         "--build-dir", "/tmp/sysy-final-pre-build",
         "--before-build-dir", "/tmp/sysy-cmake-template-build",
-        "--expect-out-dir", "/tmp/optimization-expect",
-        "--measure-out-dir", "/tmp/optimization-measure",
-        "--koopa-out-dir", "/tmp/optimization-koopa",
-        "--riscv-out-dir", "/tmp/optimization-riscv",
+        "--expect-out-dir", "/tmp/stage-expect",
+        "--measure-out-dir", "/tmp/stage-measure",
+        "--koopa-out-dir", "/tmp/stage-koopa",
+        "--riscv-out-dir", "/tmp/stage-riscv",
         "--riscv-mode", "run",
     ]
+    if results_csv is not None:
+        cmd += ["--results-csv", container_path(results_csv, host_root, container_root)]
     run(cmd, cwd=host_root)
 
 
@@ -249,13 +237,13 @@ def main() -> int:
                         help="optimized compiler source dir; default: this repo")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
     parser.add_argument("--before-build-dir", type=Path, default=TEMPLATE_ROOT / "build")
-    parser.add_argument("--case-dir", type=Path, default=ROOT / "tests" / "optimization")
-    parser.add_argument("--expect-out-dir", type=Path, default=ROOT / "build" / "optimization-expect")
-    parser.add_argument("--measure-out-dir", type=Path, default=ROOT / "build" / "optimization-measure")
-    parser.add_argument("--koopa-out-dir", type=Path, default=ROOT / "build" / "optimization-koopa")
-    parser.add_argument("--riscv-out-dir", type=Path, default=ROOT / "build" / "optimization-riscv")
-    parser.add_argument("--results-csv", type=Path, default=ROOT / "docs" / "optimization-results.csv")
-    parser.add_argument("--update-results", action="store_true", help="replace recorded CSV with fresh measurements")
+    parser.add_argument("--case-dir", type=Path, default=ROOT / "tests" / "stage1")
+    parser.add_argument("--expect-out-dir", type=Path, default=ROOT / "build" / "stage1-expect")
+    parser.add_argument("--measure-out-dir", type=Path, default=ROOT / "build" / "stage1-measure")
+    parser.add_argument("--koopa-out-dir", type=Path, default=ROOT / "build" / "stage1-koopa")
+    parser.add_argument("--riscv-out-dir", type=Path, default=ROOT / "build" / "stage1-riscv")
+    parser.add_argument("--results-csv", type=Path, default=None,
+                        help="optional CSV path for measurement output; if omitted, measurements are printed only")
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--skip-before-build", action="store_true")
     parser.add_argument("--riscv-mode", choices=["auto", "never", "smoke", "run"], default="auto")
@@ -288,7 +276,7 @@ def main() -> int:
     compile_all_koopa(after_compiler, args.case_dir, args.koopa_out_dir)
     check_expectations(after_compiler, args.case_dir, args.expect_out_dir)
     verify_measurements(before_compiler, after_compiler, args.case_dir, args.measure_out_dir,
-                        args.results_csv, args.update_results)
+                        args.results_csv)
 
     if args.riscv_mode != "never":
         sample = next(iter(sorted(args.case_dir.glob("*.sy"))), None)

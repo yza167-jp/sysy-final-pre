@@ -92,12 +92,19 @@ cd sysy-final-pre
   --after-source-dir /path/to/sysy-final-pre
 ```
 
-该脚本会构建基础版本和当前版本，检查 14 个优化样例是否都能生成 Koopa IR，验证 `EXPECT_AFTER` / `EXPECT_AFTER_NOT` 注释，重新统计 before/after Koopa 指令数并和 `docs/optimization-results.csv` 对比。本机无 libkoopa 时会自动跳过 RISC-V 检查。
+该脚本默认运行第一阶段测试（`tests/stage1/`，6 个样例），构建基础版本和当前版本，检查所有样例能否生成 Koopa IR，验证 `EXPECT_AFTER` / `EXPECT_AFTER_NOT` 注释，并打印 before/after Koopa 指令数对比。本机无 libkoopa 时会自动跳过 RISC-V 检查。
+
+运行第二阶段测试（`tests/stage2/`，16 个样例）：
+
+```sh
+./tools/run_optimization_tests.py --case-dir tests/stage2
+```
 
 如需使用课程 Docker 环境验证后端路径：
 
 ```sh
 ./tools/run_optimization_tests.py --docker
+./tools/run_optimization_tests.py --docker --case-dir tests/stage2
 ```
 
 Docker 模式同样支持自定义源码路径和镜像名，例如：
@@ -117,10 +124,10 @@ Docker 模式同样支持自定义源码路径和镜像名，例如：
 - **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除），并在 final-pre 后继续扩展了稀疏条件常量广播和保守局部标量死存储清理。
 - **为什么放在这里**：Koopa IR 是本编译器的中端表示。我们在生成/处理这个 IR 的过程中增加了优化，体现了“在中间表示上实现优化”。
 - **效果验证**：
-  - 已在 `tests/optimization/` 中补充 14 个展示样例：原有 6 个覆盖常量折叠/分支/DCE，新增 8 个覆盖稀疏条件常量广播。
-  - 另在 `tests/dce-extension/` 中补充 8 个扩展 DCE 专项样例，覆盖可删除的死标量写入和必须保守保留的读取/汇合/循环边界。
+  - `tests/stage1/` 中 6 个样例覆盖第一阶段 pass（常量折叠、条件分支简化、简单 DCE）。
+  - `tests/stage2/` 中 16 个样例覆盖第二阶段 pass：8 个 SCCP 样例 + 8 个扩展 DCE 样例（含可删除的死标量写入和必须保守保留的读取/汇合/循环边界）。
   - 使用 `tools/check_optimization_expectations.py` 检查样例注释中的 `EXPECT_*` / `DCE_EXPECT_*` 关键 IR 期望，使用 `tools/measure_koopa_instrs.py` 对比 `sysy-cmake-template` 与本仓库优化后 `-koopa` 输出。
-  - 当前真实统计结果记录在 `docs/optimization-results.md` / `docs/optimization-results.csv`：14 个优化展示样例合计 Koopa IR 指令数 `158 -> 54`，减少约 `66%`；`docs/dce-extension-results.csv` 中 8 个扩展 DCE 样例合计 `60 -> 38`，减少约 `37%`。
+  - 真实统计：第一阶段 6 个样例 Koopa IR 指令数 `68 -> 10`（-85%）；第二阶段 16 个样例 `150 -> 82`（-45%）。
 
 ## 文件结构（关键）
 
@@ -128,12 +135,6 @@ Docker 模式同样支持自定义源码路径和镜像名，例如：
 sysy-final-pre/
 ├── CMakeLists.txt
 ├── README.md          # 本文件
-├── docs/
-│   ├── optimization-results.md   # 真实统计口径和结果
-│   ├── optimization-results.csv
-│   ├── dce-extension-results.csv
-│   ├── dce-extension-test-plan.md # 扩展 DCE 样例设计与验证
-│   └── sccp-development-plan.md   # 稀疏条件常量广播实现计划与边界
 ├── include/
 │   └── koopa.h
 ├── src/
@@ -144,8 +145,8 @@ sysy-final-pre/
 │   ├── sysy.l
 │   └── sysy.y
 ├── tests/
-│   ├── optimization/  # 14 个展示样例
-│   └── dce-extension/ # 8 个扩展 DCE 专项样例
+│   ├── stage1/        # 6 个第一阶段样例（常量折叠/分支/DCE）
+│   └── stage2/        # 16 个第二阶段样例（8 SCCP + 8 扩展 DCE）
 ├── tools/
 │   ├── check_optimization_expectations.py
 │   ├── measure_koopa_instrs.py

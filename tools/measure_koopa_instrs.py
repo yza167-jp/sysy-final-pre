@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 COURSE_ROOT = ROOT.parent
 DEFAULT_BEFORE = COURSE_ROOT / "sysy-cmake-template" / "build" / "compiler"
 DEFAULT_AFTER = ROOT / "build" / "compiler"
-DEFAULT_CASE_DIR = ROOT / "tests" / "optimization"
-DEFAULT_OUT_DIR = ROOT / "build" / "optimization-measure"
+DEFAULT_CASE_DIR = ROOT / "tests" / "stage1"
+DEFAULT_OUT_DIR = ROOT / "build" / "stage1-measure"
 
 
 @dataclass(frozen=True)
