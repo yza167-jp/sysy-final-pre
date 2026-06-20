@@ -69,6 +69,25 @@ cmake --build build -j
 
 在有 libkoopa 的课程环境中（CDE / Docker）完整支持 `-riscv`；无 koopa 库时 `-koopa` 仍可用。
 
+## 测试与复现
+
+推荐先运行本机一键测试：
+
+```sh
+cd sysy-final-pre
+./tools/run_optimization_tests.py
+```
+
+该脚本会构建基础版本和当前版本，检查 14 个优化样例是否都能生成 Koopa IR，验证 `EXPECT_AFTER` / `EXPECT_AFTER_NOT` 注释，重新统计 before/after Koopa 指令数并和 `docs/optimization-results.csv` 对比。本机无 libkoopa 时会自动跳过 RISC-V 检查。
+
+如需使用课程 Docker 环境验证后端路径：
+
+```sh
+./tools/run_optimization_tests.py --docker
+```
+
+默认镜像为 `maxxing/compiler-dev:latest`。Docker 模式会在容器内重新构建两个编译器，生成全部样例的 RISC-V 汇编，并对带 `EXPECT_EXIT` 注释的无输入样例用 `qemu-riscv32-static` 检查返回码。
+
 ## 自选实现说明（用于报告/答辩）
 
 - **对应 lec1 实践要求**：课程实践 40% + 自选题目（可侧重中端高级特性）。
@@ -102,7 +121,8 @@ sysy-final-pre/
 │   └── optimization/  # 14 个展示样例
 ├── tools/
 │   ├── check_optimization_expectations.py
-│   └── measure_koopa_instrs.py
+│   ├── measure_koopa_instrs.py
+│   └── run_optimization_tests.py
 └── .gitignore
 ```
 

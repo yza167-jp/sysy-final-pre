@@ -1,6 +1,7 @@
 // SCCP: propagated scalar constants can fold comparisons and simplify branches.
 // EXPECT_AFTER: ret 1
 // EXPECT_AFTER_NOT: br
+// EXPECT_EXIT: 1
 int main() {
   int x = 2;
   if (x * 3 == 6) {

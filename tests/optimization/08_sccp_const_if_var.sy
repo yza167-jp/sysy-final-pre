@@ -2,6 +2,7 @@
 // EXPECT_AFTER: jump %else_
 // EXPECT_AFTER_NOT: br
 // EXPECT_AFTER: ret 2
+// EXPECT_EXIT: 2
 int main() {
   int flag = 0;
   int x = 1;

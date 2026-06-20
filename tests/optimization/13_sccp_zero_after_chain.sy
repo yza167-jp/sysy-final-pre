@@ -1,6 +1,7 @@
 // SCCP: arithmetic chains through locals can expose a constant false condition.
 // EXPECT_AFTER: ret 4
 // EXPECT_AFTER_NOT: br
+// EXPECT_EXIT: 4
 int main() {
   int a = 1;
   int b = a + 2;

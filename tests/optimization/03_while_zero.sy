@@ -1,4 +1,5 @@
 // while(0): the loop body is unreachable and can be removed before CFG emission.
+// EXPECT_EXIT: 0
 int main() {
   int x = 0;
   while (0) {

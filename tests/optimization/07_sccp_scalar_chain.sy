@@ -1,6 +1,7 @@
 // SCCP: scalar store/load chain should be broadcast to constants.
 // EXPECT_AFTER: ret 7
 // EXPECT_AFTER_NOT: = add
+// EXPECT_EXIT: 7
 int main() {
   int x = 3;
   int y = x + 4;

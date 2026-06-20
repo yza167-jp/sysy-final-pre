@@ -1,4 +1,5 @@
 // if(0): the dead then path should not be emitted after branch simplification.
+// EXPECT_EXIT: 3
 int main() {
   int x = 1;
   if (0) {

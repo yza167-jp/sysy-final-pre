@@ -1,4 +1,5 @@
 // dead expression: pure expression statements have no visible effect.
+// EXPECT_EXIT: 1
 int main() {
   int x = 1;
   x + 2;
