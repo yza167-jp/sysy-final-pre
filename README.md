@@ -9,13 +9,7 @@
   - 初始状态：从 `sysy-cmake-template/` 干净拷贝的编译器代码（CMakeLists.txt + src/ + include/）。
   - 随后在此基础上新增了中端优化，作为“自选增加实现”。
 
-## 自选中端优化内容（侧重中端）
-
-根据 lec1 课程简介中的自选示例：
-
-> 侧重中端：为基于Transformer的机器学习模型设计中间表示，要能够体现其中的重要模式，如张量算子等，并在中间表示上实现优化
-
-以及 assignment6（中期项目设想）中的计划，我们在标准 SysY → Koopa IR 流程的**中端**增加了以下实用优化 pass（在 IR 生成阶段实现，效果等价于 mid-end optimization）：
+## 项目实现
 
 1. **常量折叠 (Constant Folding)**
    - 在表达式生成 Koopa IR 时，如果操作数为编译期常量（数字字面或已折叠结果），直接在编译期求值，返回字面值，不生成算术指令（如 `add`、`mul` 等）。
@@ -118,18 +112,7 @@ Docker 模式同样支持自定义源码路径和镜像名，例如：
 
 默认镜像为 `maxxing/compiler-dev:latest`。Docker 模式会在容器内重新构建两个编译器，生成全部样例的 RISC-V 汇编，并对带 `EXPECT_EXIT` 注释的无输入样例用 `qemu-riscv32-static` 检查返回码。
 
-## 自选实现说明（用于报告/答辩）
-
-- **对应 lec1 实践要求**：课程实践 40% + 自选题目（可侧重中端高级特性）。
-- **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除），并在 final-pre 后继续扩展了稀疏条件常量广播和保守局部标量死存储清理。
-- **为什么放在这里**：Koopa IR 是本编译器的中端表示。我们在生成/处理这个 IR 的过程中增加了优化，体现了“在中间表示上实现优化”。
-- **效果验证**：
-  - `tests/stage1/` 中 6 个样例覆盖第一阶段 pass（常量折叠、条件分支简化、简单 DCE）。
-  - `tests/stage2/` 中 16 个样例覆盖第二阶段 pass：8 个 SCCP 样例 + 8 个扩展 DCE 样例（含可删除的死标量写入和必须保守保留的读取/汇合/循环边界）。
-  - 使用 `tools/check_optimization_expectations.py` 检查样例注释中的 `EXPECT_*` / `DCE_EXPECT_*` 关键 IR 期望，使用 `tools/measure_koopa_instrs.py` 对比 `sysy-cmake-template` 与本仓库优化后 `-koopa` 输出。
-  - 真实统计：第一阶段 6 个样例 Koopa IR 指令数 `68 -> 10`（-85%）；第二阶段 16 个样例 `150 -> 82`（-45%）。
-
-## 文件结构（关键）
+## 文件结构
 
 ```
 sysy-final-pre/
