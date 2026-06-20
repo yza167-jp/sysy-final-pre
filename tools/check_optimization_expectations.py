@@ -13,7 +13,7 @@ DEFAULT_COMPILER = ROOT / "build" / "compiler"
 DEFAULT_CASE_DIR = ROOT / "tests" / "optimization"
 DEFAULT_OUT_DIR = ROOT / "build" / "optimization-expect"
 
-EXPECT_RE = re.compile(r"^\s*//\s*(EXPECT_AFTER(?:_NOT)?):\s*(.*?)\s*$")
+EXPECT_RE = re.compile(r"^\s*//\s*((?:DCE_)?EXPECT_AFTER(?:_NOT)?):\s*(.*?)\s*$")
 
 
 def read_expectations(path: Path) -> list[tuple[str, str]]:
@@ -57,10 +57,10 @@ def main() -> int:
         ir = out.read_text()
         checked += len(expectations)
         for kind, needle in expectations:
-            if kind == "EXPECT_AFTER":
-                ok = needle in ir
-            else:
+            if kind.endswith("_NOT"):
                 ok = needle not in ir
+            else:
+                ok = needle in ir
             if not ok:
                 failed += 1
                 print(f"FAIL {source.name}: {kind} {needle!r}")

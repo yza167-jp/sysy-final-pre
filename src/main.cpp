@@ -537,6 +537,100 @@ string PropagateSparseConditionalConstants(const string &ir) {
   return output.str();
 }
 
+optional<pair<string, string>> ParseStoreLine(const string &line) {
+  string trimmed = Trim(line);
+  if (!StartsWith(trimmed, "store ")) return nullopt;
+  auto args = SplitCommaList(trimmed.substr(6));
+  if (args.size() != 2) return nullopt;
+  return make_pair(Trim(args[0]), Trim(args[1]));
+}
+
+vector<string> RemoveDeadLocalScalarStoresInFunction(
+    const vector<string> &func_lines) {
+  set<string> candidates;
+
+  for (const auto &line : func_lines) {
+    if (auto name = ScalarAllocName(line)) {
+      candidates.insert(*name);
+    }
+  }
+
+  if (candidates.empty()) return func_lines;
+
+  set<string> removable = candidates;
+  for (const auto &line : func_lines) {
+    auto def = ParseDefLine(line);
+    auto store = ParseStoreLine(line);
+
+    for (const auto &name : candidates) {
+      if (!ContainsIRName(line, name)) continue;
+
+      bool allowed = false;
+      if (def && def->lhs == name && def->op == "alloc") {
+        allowed = true;
+      } else if (store && store->second == name &&
+                 !ContainsIRName(store->first, name)) {
+        allowed = true;
+      }
+
+      if (!allowed) {
+        removable.erase(name);
+      }
+    }
+  }
+
+  if (removable.empty()) return func_lines;
+
+  vector<string> kept;
+  kept.reserve(func_lines.size());
+  for (const auto &line : func_lines) {
+    if (auto name = ScalarAllocName(line)) {
+      if (removable.count(*name)) continue;
+    }
+
+    if (auto store = ParseStoreLine(line)) {
+      if (removable.count(store->second)) continue;
+    }
+
+    kept.push_back(line);
+  }
+  return kept;
+}
+
+string RemoveDeadLocalScalarStores(const string &ir) {
+  vector<string> lines;
+  string line;
+  stringstream input(ir);
+  while (getline(input, line)) lines.push_back(line);
+
+  vector<string> out;
+  for (size_t i = 0; i < lines.size();) {
+    string trimmed = Trim(lines[i]);
+    if (!StartsWith(trimmed, "fun ")) {
+      out.push_back(lines[i++]);
+      continue;
+    }
+
+    vector<string> func_lines;
+    func_lines.push_back(lines[i++]);
+    while (i < lines.size()) {
+      func_lines.push_back(lines[i]);
+      if (Trim(lines[i]) == "}") {
+        ++i;
+        break;
+      }
+      ++i;
+    }
+
+    vector<string> optimized = RemoveDeadLocalScalarStoresInFunction(func_lines);
+    out.insert(out.end(), optimized.begin(), optimized.end());
+  }
+
+  stringstream output;
+  for (const auto &out_line : out) output << out_line << "\n";
+  return output.str();
+}
+
 string RemoveUnusedPureInstrs(const string &ir) {
   vector<string> lines;
   string line;
@@ -587,14 +681,18 @@ int main(int argc, const char *argv[]) {
   SymbolTable symtab;
   symtab.enter_scope();  // global scope
 
-  // 先生成 Koopa IR 文本字符串，再做两个保守的中端文本 pass：
+  // 先生成 Koopa IR 文本字符串，再做几个保守的中端文本 pass：
   // - AST 生成期已经做常量折叠与常量分支剪枝；
   // - 稀疏条件常量广播在可达基本块上传播标量常量，简化常量 br 并丢弃不可达块；
+  // - 第一轮文本级 DCE 删除 SCCP 后失效的 load/纯计算；
+  // - 扩展 DCE 删除此时从未读取、未逃逸的局部标量 alloc/store；
   // - 文本级 DCE 迭代删除未被使用的无副作用 SSA 指令；
-  // - 不删除 call/store/br/jump/ret，避免改变可见副作用和控制流语义。
+  // - 不删除 call/br/jump/ret，避免改变可见副作用和控制流语义。
   stringstream ss;
   ast->DumpIR(ss, counter, symtab);
-  string ir = RemoveUnusedPureInstrs(PropagateSparseConditionalConstants(ss.str()));
+  string ir = RemoveUnusedPureInstrs(
+      RemoveDeadLocalScalarStores(
+          RemoveUnusedPureInstrs(PropagateSparseConditionalConstants(ss.str()))));
 
   if (string(mode) == "-riscv") {
     // Self-selected mid-end optimization (侧重中端, lec1 实践第二条):
