@@ -1,0 +1,12 @@
+// Extended DCE boundary: loop-carried scalar updates are read by the loop and return.
+// EXPECT_EXIT: 2
+// DCE_EXPECT_AFTER: %while_body_
+// DCE_EXPECT_AFTER: load
+// DCE_EXPECT_AFTER: store
+int main() {
+  int x = 0;
+  while (x < 2) {
+    x = x + 1;
+  }
+  return x;
+}

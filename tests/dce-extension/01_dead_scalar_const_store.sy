@@ -1,0 +1,8 @@
+// Extended DCE target: a local scalar slot is written but never read.
+// EXPECT_EXIT: 0
+// DCE_EXPECT_AFTER_NOT: alloc i32
+// DCE_EXPECT_AFTER_NOT: store 3
+int main() {
+  int x = 3;
+  return 0;
+}

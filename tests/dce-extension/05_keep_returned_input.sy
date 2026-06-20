@@ -1,0 +1,8 @@
+// Extended DCE boundary: a value loaded from a local scalar is returned, so keep it.
+// DCE_EXPECT_AFTER: call @getint()
+// DCE_EXPECT_AFTER: load
+// DCE_EXPECT_AFTER: ret %
+int main() {
+  int x = getint();
+  return x;
+}

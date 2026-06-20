@@ -1,0 +1,7 @@
+// Extended DCE target: delete the dead store, but keep the call side effect.
+// DCE_EXPECT_AFTER: call @getint()
+// DCE_EXPECT_AFTER_NOT: store %0
+int main() {
+  int x = getint();
+  return 0;
+}

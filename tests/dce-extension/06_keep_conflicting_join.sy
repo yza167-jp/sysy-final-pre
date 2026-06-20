@@ -1,0 +1,14 @@
+// Extended DCE boundary: different branch stores merge at return, so keep the scalar.
+// DCE_EXPECT_AFTER: br
+// DCE_EXPECT_AFTER: load
+// DCE_EXPECT_AFTER: ret %
+int main() {
+  int c = getint();
+  int x = 0;
+  if (c) {
+    x = 1;
+  } else {
+    x = 2;
+  }
+  return x;
+}

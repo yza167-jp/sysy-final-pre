@@ -1,0 +1,10 @@
+// Extended DCE target: SCCP can compute b, then DCE should remove dead slots.
+// EXPECT_EXIT: 0
+// DCE_EXPECT_AFTER_NOT: alloc i32
+// DCE_EXPECT_AFTER_NOT: store 1
+// DCE_EXPECT_AFTER_NOT: store 3
+int main() {
+  int a = 1;
+  int b = a + 2;
+  return 0;
+}

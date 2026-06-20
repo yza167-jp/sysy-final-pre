@@ -1,0 +1,12 @@
+// Extended DCE target: repeated stores to a never-read scalar are all dead.
+// EXPECT_EXIT: 4
+// DCE_EXPECT_AFTER_NOT: alloc i32
+// DCE_EXPECT_AFTER_NOT: store 1
+// DCE_EXPECT_AFTER_NOT: store 2
+// DCE_EXPECT_AFTER_NOT: store 3
+int main() {
+  int x = 1;
+  x = 2;
+  x = 3;
+  return 4;
+}

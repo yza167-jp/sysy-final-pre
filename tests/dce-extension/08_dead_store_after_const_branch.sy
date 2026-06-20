@@ -1,0 +1,15 @@
+// Extended DCE target: SCCP/branch simplification makes x irrelevant to the return.
+// EXPECT_EXIT: 5
+// DCE_EXPECT_AFTER_NOT: alloc i32
+// DCE_EXPECT_AFTER_NOT: store 1
+// DCE_EXPECT_AFTER_NOT: store 20
+int main() {
+  int flag = 0;
+  int x = 1;
+  if (flag) {
+    x = 10;
+  } else {
+    x = 20;
+  }
+  return 5;
+}
