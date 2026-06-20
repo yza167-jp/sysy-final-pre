@@ -1,0 +1,14 @@
+// SCCP: a branch condition loaded from a constant scalar should choose one edge.
+// EXPECT_AFTER: jump %else_
+// EXPECT_AFTER_NOT: br
+// EXPECT_AFTER: ret 2
+int main() {
+  int flag = 0;
+  int x = 1;
+  if (flag) {
+    x = 99;
+  } else {
+    x = 2;
+  }
+  return x;
+}

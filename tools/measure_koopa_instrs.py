@@ -115,7 +115,7 @@ def main() -> int:
     if csv_path is not None:
         csv_path.parent.mkdir(parents=True, exist_ok=True)
         with csv_path.open("w", newline="") as f:
-            writer = csv.writer(f)
+            writer = csv.writer(f, lineterminator="\n")
             writer.writerow(["case", "before", "after", "change_percent"])
             for r in results:
                 writer.writerow([r.case, r.before, r.after, format_percent(r.delta_percent)])

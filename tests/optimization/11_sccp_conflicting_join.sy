@@ -1,0 +1,15 @@
+// SCCP boundary: different branch constants must not be merged into one constant.
+// EXPECT_AFTER: br
+// EXPECT_AFTER: ret %
+// EXPECT_AFTER_NOT: ret 4
+// EXPECT_AFTER_NOT: ret 5
+int main() {
+  int cond = getint();
+  int x = 0;
+  if (cond) {
+    x = 4;
+  } else {
+    x = 5;
+  }
+  return x;
+}

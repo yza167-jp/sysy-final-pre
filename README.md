@@ -36,7 +36,13 @@
    - DCE 保守保留 `call`、`store`、`br`、`jump`、`ret`，避免误删函数调用、内存写入和控制流副作用。
    - 与常量分支简化结合后，常量死分支和普通未使用纯计算都能从最终 Koopa IR 中消失。
 
-这些优化在 **AST → Koopa IR 翻译阶段**和**生成后 Koopa 文本清理阶段**自然生效：
+4. **稀疏条件常量广播 (Sparse Conditional Constant Propagation-like Pass)**
+   - Koopa IR 文本生成后，按基本块做轻量数据流分析，只在可达路径上传播确定的常量。
+   - 支持 SSA 临时值和标量局部变量（`alloc i32` + `store/load`）的常量传播。
+   - 当 `br` 条件可确定时改写为 `jump`，并删除不可达基本块；不同路径汇合时只有常量一致才继续保留，否则退化为未知。
+   - 保守边界：不跟踪数组、指针、全局变量和函数间常量；遇到函数调用会清空已知内存常量；不做死存储删除。
+
+这些优化在 **AST → Koopa IR 翻译阶段**和**生成后 Koopa 文本分析/清理阶段**自然生效：
 - `-koopa` 模式直接输出已优化的 Koopa 文本。
 - `-riscv` 模式将优化后的 IR 字符串传入 libkoopa + RISC-V 生成器。
 
@@ -66,12 +72,12 @@ cmake --build build -j
 ## 自选实现说明（用于报告/答辩）
 
 - **对应 lec1 实践要求**：课程实践 40% + 自选题目（可侧重中端高级特性）。
-- **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除）。
+- **对应 assignment6**：中期“基于 SysY 的简单优化编译器”设想中的中端部分（常量折叠、条件分支简化、简单死代码消除），并在 final-pre 后继续扩展了一个轻量的稀疏条件常量广播 pass。
 - **为什么放在这里**：Koopa IR 是本编译器的中端表示。我们在生成/处理这个 IR 的过程中增加了优化，体现了“在中间表示上实现优化”。
 - **效果验证**：
-  - 已在 `tests/optimization/` 中补充 6 个展示样例，覆盖常量表达式、`if(0)`、`while(0)`、`while(1-1)`、无副作用死表达式、`if(1&&0)`。
-  - 使用 `tools/measure_koopa_instrs.py` 对比 `sysy-cmake-template` 与本仓库优化后 `-koopa` 输出。
-  - 当前真实统计结果记录在 `docs/optimization-results.md` / `docs/optimization-results.csv`：6 个样例合计 Koopa IR 指令数 `68 -> 31`，减少约 `54%`。
+  - 已在 `tests/optimization/` 中补充 14 个展示样例：原有 6 个覆盖常量折叠/分支/DCE，新增 8 个覆盖稀疏条件常量广播。
+  - 使用 `tools/check_optimization_expectations.py` 检查样例注释中的关键 IR 期望，使用 `tools/measure_koopa_instrs.py` 对比 `sysy-cmake-template` 与本仓库优化后 `-koopa` 输出。
+  - 当前真实统计结果记录在 `docs/optimization-results.md` / `docs/optimization-results.csv`：14 个样例合计 Koopa IR 指令数 `158 -> 87`，减少约 `45%`。
 
 ## 文件结构（关键）
 
@@ -81,19 +87,21 @@ sysy-final-pre/
 ├── README.md          # 本文件
 ├── docs/
 │   ├── optimization-results.md   # 真实统计口径和结果
-│   └── optimization-results.csv
+│   ├── optimization-results.csv
+│   └── sccp-development-plan.md   # 稀疏条件常量广播实现计划与边界
 ├── include/
 │   └── koopa.h
 ├── src/
 │   ├── ast.h          # 主要改动：表达式折叠 + if/while 分支简化
 │   ├── codegen.cpp    # RISC-V 生成（使用 libkoopa raw program）
 │   ├── codegen.h
-│   ├── main.cpp       # 生成后保守 DCE 调用点
+│   ├── main.cpp       # 生成后 SCCP-like pass + 保守 DCE 调用点
 │   ├── sysy.l
 │   └── sysy.y
 ├── tests/
-│   └── optimization/  # 6 个展示样例
+│   └── optimization/  # 14 个展示样例
 ├── tools/
+│   ├── check_optimization_expectations.py
 │   └── measure_koopa_instrs.py
 └── .gitignore
 ```

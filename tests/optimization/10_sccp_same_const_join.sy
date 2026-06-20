@@ -1,0 +1,13 @@
+// SCCP: if both reachable branches store the same constant, the join value is constant.
+// EXPECT_AFTER: ret 5
+// EXPECT_AFTER_NOT: = add
+int main() {
+  int cond = getint();
+  int x = 0;
+  if (cond) {
+    x = 4;
+  } else {
+    x = 4;
+  }
+  return x + 1;
+}

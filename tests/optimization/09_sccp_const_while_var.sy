@@ -1,0 +1,10 @@
+// SCCP: while condition loaded from a constant zero scalar should remove the loop body.
+// EXPECT_AFTER: ret 5
+// EXPECT_AFTER_NOT: %while_body_
+int main() {
+  int x = 0;
+  while (x) {
+    x = x + 1;
+  }
+  return x + 5;
+}

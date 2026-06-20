@@ -1,0 +1,10 @@
+// SCCP boundary: loop-carried updates should not be treated as one fixed constant forever.
+// EXPECT_AFTER: br
+// EXPECT_AFTER: %while_body_
+int main() {
+  int x = 0;
+  while (x < 2) {
+    x = x + 1;
+  }
+  return x;
+}
