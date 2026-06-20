@@ -196,18 +196,38 @@ def run_riscv_exit_tests(compiler: Path, case_dir: Path, out_dir: Path) -> None:
     print(f"ran {len(expectations)} RISC-V exit tests", flush=True)
 
 
-def run_docker(image: str) -> None:
+def container_path(host_path: Path, host_root: Path, container_root: str) -> str:
+    return str(Path(container_root) / host_path.resolve().relative_to(host_root.resolve()))
+
+
+def run_docker(image: str, before_source_dir: Path, after_source_dir: Path,
+               case_dir: Path, results_csv: Path) -> None:
     docker = shutil.which("docker")
     if not docker:
         raise SystemExit("docker command not found")
     run([docker, "info"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    workspace = "/workspace"
+
+    paths = [before_source_dir, after_source_dir, case_dir, results_csv]
+    missing = [path for path in paths if not path.exists()]
+    if missing:
+        raise SystemExit("missing path(s) before Docker run: " + ", ".join(map(str, missing)))
+
+    host_root = Path(os.path.commonpath([str(path.resolve()) for path in paths]))
+    if host_root.is_file():
+        host_root = host_root.parent
+    container_root = "/workspace"
+    after_container = container_path(after_source_dir, host_root, container_root)
+
     cmd = [
         docker, "run", "--rm",
-        "-v", f"{COURSE_ROOT}:{workspace}",
-        "-w", f"{workspace}/sysy-final-pre",
+        "-v", f"{host_root}:{container_root}:ro",
+        "-w", after_container,
         image,
         "python3", "tools/run_optimization_tests.py",
+        "--before-source-dir", container_path(before_source_dir, host_root, container_root),
+        "--after-source-dir", after_container,
+        "--case-dir", container_path(case_dir, host_root, container_root),
+        "--results-csv", container_path(results_csv, host_root, container_root),
         "--build-dir", "/tmp/sysy-final-pre-build",
         "--before-build-dir", "/tmp/sysy-cmake-template-build",
         "--expect-out-dir", "/tmp/optimization-expect",
@@ -216,13 +236,17 @@ def run_docker(image: str) -> None:
         "--riscv-out-dir", "/tmp/optimization-riscv",
         "--riscv-mode", "run",
     ]
-    run(cmd, cwd=COURSE_ROOT)
+    run(cmd, cwd=host_root)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docker", action="store_true", help="run this test bundle inside Docker")
     parser.add_argument("--docker-image", default=DEFAULT_DOCKER_IMAGE)
+    parser.add_argument("--before-source-dir", type=Path, default=TEMPLATE_ROOT,
+                        help="baseline compiler source dir; default: ../sysy-cmake-template")
+    parser.add_argument("--after-source-dir", type=Path, default=ROOT,
+                        help="optimized compiler source dir; default: this repo")
     parser.add_argument("--build-dir", type=Path, default=ROOT / "build")
     parser.add_argument("--before-build-dir", type=Path, default=TEMPLATE_ROOT / "build")
     parser.add_argument("--case-dir", type=Path, default=ROOT / "tests" / "optimization")
@@ -238,23 +262,26 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.docker:
-        run_docker(args.docker_image)
+        run_docker(args.docker_image, args.before_source_dir, args.after_source_dir,
+                   args.case_dir, args.results_csv)
         return 0
 
     if not args.case_dir.exists():
         raise SystemExit(f"missing case dir: {args.case_dir}")
-    if not TEMPLATE_ROOT.exists():
-        raise SystemExit(f"missing baseline repo: {TEMPLATE_ROOT}")
+    if not args.before_source_dir.exists():
+        raise SystemExit(f"missing baseline source dir: {args.before_source_dir}")
+    if not args.after_source_dir.exists():
+        raise SystemExit(f"missing optimized source dir: {args.after_source_dir}")
 
     before_compiler = args.before_build_dir / "compiler"
     after_compiler = args.build_dir / "compiler"
     if not args.skip_before_build:
-        before_compiler = configure_and_build(TEMPLATE_ROOT, args.before_build_dir)
+        before_compiler = configure_and_build(args.before_source_dir, args.before_build_dir)
     elif not before_compiler.exists():
         raise SystemExit(f"missing before compiler: {before_compiler}")
 
     if not args.skip_build:
-        after_compiler = configure_and_build(ROOT, args.build_dir)
+        after_compiler = configure_and_build(args.after_source_dir, args.build_dir)
     elif not after_compiler.exists():
         raise SystemExit(f"missing after compiler: {after_compiler}")
 

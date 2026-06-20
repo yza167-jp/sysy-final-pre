@@ -78,12 +78,29 @@ cd sysy-final-pre
 ./tools/run_optimization_tests.py
 ```
 
+如果目录结构不同，可以显式指定基础版本和当前版本源码目录：
+
+```sh
+./tools/run_optimization_tests.py \
+  --before-source-dir /path/to/sysy-cmake-template \
+  --after-source-dir /path/to/sysy-final-pre
+```
+
 该脚本会构建基础版本和当前版本，检查 14 个优化样例是否都能生成 Koopa IR，验证 `EXPECT_AFTER` / `EXPECT_AFTER_NOT` 注释，重新统计 before/after Koopa 指令数并和 `docs/optimization-results.csv` 对比。本机无 libkoopa 时会自动跳过 RISC-V 检查。
 
 如需使用课程 Docker 环境验证后端路径：
 
 ```sh
 ./tools/run_optimization_tests.py --docker
+```
+
+Docker 模式同样支持自定义源码路径和镜像名，例如：
+
+```sh
+./tools/run_optimization_tests.py --docker \
+  --docker-image maxxing/compiler-dev:latest \
+  --before-source-dir /path/to/sysy-cmake-template \
+  --after-source-dir /path/to/sysy-final-pre
 ```
 
 默认镜像为 `maxxing/compiler-dev:latest`。Docker 模式会在容器内重新构建两个编译器，生成全部样例的 RISC-V 汇编，并对带 `EXPECT_EXIT` 注释的无输入样例用 `qemu-riscv32-static` 检查返回码。
